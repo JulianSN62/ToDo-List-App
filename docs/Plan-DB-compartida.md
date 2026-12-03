@@ -71,7 +71,8 @@ Todo esto se hace **desde el repo de la app nueva**. Desde el repo del ToDo nunc
 
 1. Copiar al repo nuevo:
    - esta guía (`docs/Plan-DB-compartida.md`);
-   - la carpeta `docs/shared-db/kit-nueva-app/`.
+   - la carpeta `docs/shared-db/kit-nueva-app/`;
+   - `scripts/db-read.mjs` y `scripts/db-reader-password.mjs` (lectura de la base para Claude).
 2. En el repo nuevo, seguir `kit-nueva-app/README.md`:
    - reemplazar `<app>` por el nombre del schema (por ejemplo, `finanzas`);
    - correr su migración `0001` en el SQL Editor;
@@ -87,9 +88,14 @@ Todo esto se hace **desde el repo de la app nueva**. Desde el repo del ToDo nunc
 - **Un solo usuario** para todas las apps: el mismo email y el mismo login.
 - Los **registros públicos están cerrados** (el ToDo los desactivó). Una app nueva no puede crear usuarios desde la interfaz; si alguna vez hiciera falta, se decide para todas.
 - **Login:** el ToDo usa un código de 8 números por email (OTP), con la plantilla "Magic Link" y SMTP de Resend. La plantilla y los providers son **del proyecto**: si una app cambia algo, cambia para todas.
+  - Una app nueva usa el mismo flujo: `auth.signInWithOtp({ email, options: { shouldCreateUser: false } })` y después `auth.verifyOtp({ email, token, type: 'email' })` con el código de **8** números, que vence a los **10 minutos**.
+  - La plantilla del email es genérica ("Ingresá este código en la app"): sirve para todas. **No** ponerle el nombre de una app ni `{{ .ConfirmationURL }}`.
+  - Captcha: hoy **apagado** en el proyecto. Si se activa en *Attack Protection*, se activa para **todas** las apps y todas tienen que mandar el token del captcha.
+  - Cada app guarda su propia sesión en su dispositivo: iniciar sesión en una no inicia sesión en la otra (es el mismo usuario, con un código cada vez).
 - **Site URL y Redirect URLs** (*Authentication → URL Configuration*): solo hacen falta para links (magic link, OAuth, recuperación). El ToDo no los usa. Si una app los necesita, se **agregan** sus URLs y no se borran las de las otras.
 - **Triggers sobre `auth.users`**, por ejemplo para crear la configuración inicial de cada usuario:
   - cada app crea el suyo, con el prefijo de la app (`finanzas_on_auth_user_created`), y su función en el schema de la app;
+  - el nombre se elige **bien desde el principio**: Supabase deja crear triggers sobre `auth.users`, pero **no** renombrarlos después (le pasó al ToDo en el Bloque 9);
   - **nunca** se reemplaza ni se borra un trigger de otra app;
   - el tutorial de Supabase usa el nombre `on_auth_user_created`: **ese nombre es del ToDo**.
 - **Si una app pasa a tener usuarios externos**, conviene separarla en su propio proyecto.
@@ -119,7 +125,7 @@ Todo esto se hace **desde el repo de la app nueva**. Desde el repo del ToDo nunc
   - El script se niega a conectarse con otro rol.
 - **No se usa el MCP de Supabase** para estos repos: trabaja a nivel de proyecto y vería todos los schemas.
 - **Para cambiar la base**, Claude escribe la migración y vos la corrés en el SQL Editor.
-- Detalle del ToDo: `docs/SETUP.md`, paso 17.
+- La contraseña se genera en la PC con `npm run db:reader-password -- <project_ref> <host del pooler>` (`scripts/db-reader-password.mjs`): guarda la URL en el `.env` y muestra solo el `alter role` con el hash SCRAM, que vos corrés en el SQL Editor. Paso a paso en `kit-nueva-app/README.md` (y, en el ToDo, `docs/SETUP.md` paso 17).
 
 ## 9. Limpieza del proyecto "Gestor de gastos" viejo
 
@@ -139,3 +145,20 @@ Todo esto se hace **desde el repo de la app nueva**. Desde el repo del ToDo nunc
   - Si su instancia exige el nombre `powersync`, se **agregan** sus tablas a la publicación existente con `alter publication powersync add table <app>.<tabla>`. Nunca se usa `set table` ni `drop`, que sacarían las del ToDo.
   - En ese caso, el registro de la sección 4 pasa a decir "compartida".
 - Las consultas de las Sync Streams van con el schema entre comillas: `SELECT * FROM "todo"."tasks" ...`.
+
+## 11. Cosas del panel de Supabase que conviene saber
+
+Aprendidas en el corte del ToDo (Bloque 9, 2026-12-03):
+
+- **Exposed schemas** (*Project Settings → Data API*): es un desplegable. Después de tildar el schema hay que tocar **Save** y esperar a que *Save* y *Cancel* queden grises. Si la API sigue respondiendo `PGRST106` ("Only the following schemas are exposed...") pasados un par de minutos, correr en el SQL Editor:
+  ```sql
+  notify pgrst, 'reload config';
+  notify pgrst, 'reload schema';
+  ```
+  No cambia nada; solo hace que la API relea su configuración. En el ToDo hizo falta.
+- **Comprobar que un schema quedó expuesto y cerrado para `anon`:** un pedido a `/rest/v1/<tabla>` con la publishable key y la cabecera `Accept-Profile: <app>` tiene que responder `42501 permission denied for schema <app>` (expuesto, y `anon` sin acceso). `PGRST106` quiere decir que todavía no está expuesto.
+- **"Automatically expose new tables"** (misma pantalla) está **activado**: Supabase da permisos a los roles de la API sobre las tablas nuevas. No abre nada mientras `anon` no tenga `usage` en el schema (el kit se lo quita), pero por eso cada tabla lleva sus permisos explícitos (`revoke all ... from anon` y `grant ... to authenticated`). Se puede desactivar más adelante: las tablas de las apps ya tienen sus permisos explícitos.
+- **Triggers sobre `auth.users`:** se pueden crear, pero no renombrar (sección 6).
+- **"Unable to reach the server"** en el SQL Editor es un corte del panel. Cada migración corre en una transacción, así que se aplicó entera o no se aplicó nada: se vuelve a correr. Si ya se había aplicado, su control previo lo avisa (por ejemplo, "el schema ya existe") sin cambiar nada.
+- **El SQL Editor muestra solo el resultado de la última consulta** que se corre. Por eso las migraciones terminan con un `select` de resumen.
+- **Host del session pooler** (para la lectura de Claude): botón **Connect** (arriba) → pestaña **Direct** → **Session pooler**. Es lo que va entre `@` y `:5432`. Es el mismo para todas las apps del proyecto y no es secreto.

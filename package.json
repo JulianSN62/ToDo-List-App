@@ -22,7 +22,8 @@
     "android:open": "cap open android",
     "android:build": "npm run cap:sync && node scripts/build-android.mjs",
     "android:release": "npm run cap:sync && node scripts/build-android.mjs --release",
-    "db:read": "node scripts/db-read.mjs"
+    "db:read": "node scripts/db-read.mjs",
+    "db:reader-password": "node scripts/db-reader-password.mjs"
   },
   "dependencies": {
     "@capacitor-community/sqlite": "^8.1.1",

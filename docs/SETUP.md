@@ -425,7 +425,7 @@ Claude Code puede **leer** el schema `todo` (y nada más) con el rol `todo_claud
 **Configuración (una vez):**
 1. Correr `supabase/migrations/20261203120100_todo_claude_reader.sql` en el SQL Editor. Al final muestra en qué schemas puede leer el rol: solo `todo`.
 2. Contraseña. Para que no pase por el chat ni por el SQL Editor, se genera en la PC:
-   - Claude genera una contraseña aleatoria, la guarda en el `.env` (`TODO_DB_READONLY_URL`) y te pasa solo su **hash SCRAM**.
+   - Claude corre `npm run db:reader-password -- <project_ref> <host del pooler>` (`scripts/db-reader-password.mjs`): genera una contraseña aleatoria, guarda la URL completa en el `.env` (`TODO_DB_READONLY_URL`) y muestra solo el `alter role` con su **hash SCRAM**. Antes controla que git ignore el `.env`.
    - Vos corrés `alter role todo_claude_reader with password 'SCRAM-SHA-256$4096:...';` en el SQL Editor y después borrás esa consulta del editor.
 3. La conexión usa el **session pooler** de Supabase, porque la conexión directa es solo IPv6:
    `postgresql://todo_claude_reader.<ref>:<contraseña>@<host del pooler>:5432/postgres`.

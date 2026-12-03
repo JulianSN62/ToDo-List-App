@@ -23,5 +23,6 @@
 - El cliente de Supabase usa `db: { schema: '<app>' }`.
 - **Acceso de Claude a la base: solo lectura y solo `<app>`.**
   - Se usa `npm run db:read -- "select ..."`, con el rol `<app>_claude_reader`; la base le niega todo lo demás.
+  - Si falta la URL en el `.env`, o hay que cambiar la contraseña: `npm run db:reader-password -- <project_ref> <host del pooler>` y el usuario corre el `alter role` que muestra (`docs/shared-db/kit-nueva-app/README.md`, paso 5). Nunca imprimir ni pedir la contraseña.
   - Para cambiar algo, escribir la migración y que el usuario la corra.
 - Ante la duda sobre a qué app pertenece algo, **preguntar antes de actuar**.

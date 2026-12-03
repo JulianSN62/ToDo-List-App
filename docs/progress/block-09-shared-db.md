@@ -127,3 +127,20 @@ Todo en una sesión, sin pérdida de datos (X142).
 11. **Pendiente:** `99-drop-snapshot.sql` desde el 2026-12-10.
 
 **Si algo grave falla después del paso 4:** `docs/shared-db/rollback-todo-schema.sql`. Después se vuelve a publicar la 1.0.0, se restaura la sync-config anterior y se quita `todo` de Exposed schemas.
+
+## Después del cierre: paquete para el Gestor de gastos (2026-12-03)
+
+- **`scripts/db-reader-password.mjs`** (`npm run db:reader-password -- <ref> <host>`) genera la contraseña del rol lector.
+  - Guarda la URL en el `.env` y muestra solo el `alter role` con el hash SCRAM.
+  - Antes controla que git ignore el `.env`.
+  - Test: `supabase/tests/readerPassword.test.ts`. El hash coincide con el de Postgres (PGlite).
+- **Guía** (`docs/Plan-DB-compartida.md`):
+  - el login visto desde una app nueva;
+  - el nombre del trigger, que se elige desde el principio;
+  - sección 11, "Cosas del panel de Supabase", con lo aprendido en el corte.
+- **Kit** (`kit-nueva-app/README.md`): reescrito como paso a paso completo, con qué hace Claude y qué hace el usuario en cada paso.
+- **Carpeta en el escritorio del usuario**, "Gestor de gastos - base compartida", fuera del repo:
+  - `LEEME-PRIMERO.md`: la explicación y el paso a paso para el usuario;
+  - `datos-del-proyecto.txt`: los valores públicos que va a pedir Claude;
+  - `copiar-al-proyecto/`: guía, kit y scripts, para pegar en el repo del gestor.
+- `npm test`: 300 tests (43 archivos). Lint y typecheck sin errores.
