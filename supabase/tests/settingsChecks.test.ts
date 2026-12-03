@@ -11,7 +11,7 @@ import {
   parseOffsets,
   serializeOffsets,
 } from '@/lib/dueAlerts';
-import { createDatabase } from './pglite.ts';
+import { APP_MIGRATIONS, createDatabase } from './pglite.ts';
 
 const USER_ID = '11111111-1111-4111-8111-111111111111';
 
@@ -19,7 +19,7 @@ let db: PGlite;
 
 async function accepts(column: 'due_alert_offsets' | 'due_alert_time', value: string) {
   try {
-    await db.query(`update public.user_settings set ${column} = $1 where owner_id = $2`, [
+    await db.query(`update todo.user_settings set ${column} = $1 where owner_id = $2`, [
       value,
       USER_ID,
     ]);
@@ -41,7 +41,7 @@ function offsetCombinations(): number[][] {
 }
 
 beforeAll(async () => {
-  db = await createDatabase(['20261001000000_initial_schema.sql']);
+  db = await createDatabase(APP_MIGRATIONS);
   // El trigger del alta crea la fila de configuración con los valores por defecto.
   await db.query('insert into auth.users (id) values ($1)', [USER_ID]);
 });
@@ -56,7 +56,7 @@ describe('CHECK de user_settings para las alertas', () => {
       due_alerts_enabled: boolean;
       due_alert_offsets: string;
       due_alert_time: string;
-    }>('select * from public.user_settings where owner_id = $1', [USER_ID]);
+    }>('select * from todo.user_settings where owner_id = $1', [USER_ID]);
     expect(rows[0]?.due_alerts_enabled).toBe(DUE_ALERT_DEFAULTS.enabled);
     expect(parseOffsets(rows[0]?.due_alert_offsets)).toEqual(DUE_ALERT_DEFAULTS.offsets);
     expect(rows[0]?.due_alert_time).toBe(DUE_ALERT_DEFAULTS.time);

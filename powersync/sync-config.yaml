@@ -7,6 +7,11 @@
 #  Cada usuario recibe únicamente sus propias filas (owner_id = usuario
 #  autenticado). Se sincronizan todas las tablas del modelo, incluidas
 #  las filas con borrado lógico (deleted_at), necesarias para "Deshacer".
+#
+#  Las tablas viven en el schema "todo" de la base compartida (Bloque 9).
+#  PowerSync exige el schema entre comillas dobles. En el dispositivo las
+#  tablas se siguen llamando igual (folders, tasks...): no cambia nada en
+#  src/data/schema.ts.
 # =====================================================================
 config:
   edition: 3
@@ -15,11 +20,11 @@ streams:
   user_data:
     auto_subscribe: true
     queries:
-      - SELECT * FROM folders WHERE owner_id = auth.user_id()
-      - SELECT * FROM tasks WHERE owner_id = auth.user_id()
-      - SELECT * FROM tags WHERE owner_id = auth.user_id()
-      - SELECT * FROM task_tags WHERE owner_id = auth.user_id()
-      - SELECT * FROM attachments WHERE owner_id = auth.user_id()
-      - SELECT * FROM reminders WHERE owner_id = auth.user_id()
-      - SELECT * FROM reminder_times WHERE owner_id = auth.user_id()
-      - SELECT * FROM user_settings WHERE owner_id = auth.user_id()
+      - SELECT * FROM "todo"."folders" WHERE owner_id = auth.user_id()
+      - SELECT * FROM "todo"."tasks" WHERE owner_id = auth.user_id()
+      - SELECT * FROM "todo"."tags" WHERE owner_id = auth.user_id()
+      - SELECT * FROM "todo"."task_tags" WHERE owner_id = auth.user_id()
+      - SELECT * FROM "todo"."attachments" WHERE owner_id = auth.user_id()
+      - SELECT * FROM "todo"."reminders" WHERE owner_id = auth.user_id()
+      - SELECT * FROM "todo"."reminder_times" WHERE owner_id = auth.user_id()
+      - SELECT * FROM "todo"."user_settings" WHERE owner_id = auth.user_id()

@@ -27,6 +27,17 @@ export const SUPABASE_STUBS = `
     $$ select (string_to_array(name, '/'))[1:array_length(string_to_array(name, '/'), 1) - 1] $$;
 `;
 
+// Migraciones que se pueden aplicar en PGlite, en orden. Las de pg_cron
+// (20261002120100_cleanup_schedule.sql y 20261203120200_todo_cleanup_job.sql) quedan
+// afuera: PGlite no tiene pg_cron, pg_net ni Vault.
+export const APP_MIGRATIONS = [
+  '20261001000000_initial_schema.sql',
+  '20261002120000_cleanup_functions.sql',
+  '20261003120000_attachment_files.sql',
+  '20261203120000_todo_schema.sql',
+  '20261203120100_todo_claude_reader.sql',
+];
+
 export function migration(name: string): string {
   return readFileSync(fileURLToPath(new URL(`../migrations/${name}`, import.meta.url)), 'utf8');
 }

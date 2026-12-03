@@ -2,12 +2,13 @@
 
 Estado del desarrollo por fase (según la sección 14 de `docs/specs-and-design.md`), con lo hecho, lo pendiente y por dónde seguir. Se actualiza al terminar cada fase o funcionalidad.
 
-**Última actualización:** 2026-10-05 (Bloque 8) · Versión de la app: **1.0.0** · Git: repositorio público en GitHub ([JulianSN62/ToDo-List-App](https://github.com/JulianSN62/ToDo-List-App)) desde el 2026-10-02 (X88). Push solo cuando se pide explícitamente (X89).
+**Última actualización:** 2026-12-03 (Bloque 9 cerrado) · Versión de la app: **1.0.1** en producción · Git: repositorio público en GitHub ([JulianSN62/ToDo-List-App](https://github.com/JulianSN62/ToDo-List-App)) desde el 2026-10-02 (X88). Push solo cuando se pide explícitamente (X89).
 
 **Avance: 100 % de la v1. La app está en producción:**
 - la **web** está publicada en Netlify e instalada como app en tu PC;
-- el **APK firmado 1.0.0** está instalado en tu celular (moto g71 5G, Android 12);
-- la **limpieza diaria** del servidor está desplegada.
+- el **APK firmado 1.0.1** está instalado en tu celular (moto g71 5G, Android 12);
+- la **limpieza diaria** del servidor está desplegada (`todo-cleanup`);
+- la base es **compartida**: el ToDo vive en el schema `todo` y el Gestor de gastos puede sumarse con el kit (Bloque 9).
 
 ## Estado general
 
@@ -24,6 +25,7 @@ Estado del desarrollo por fase (según la sección 14 de `docs/specs-and-design.
 | 8 — Android y notificaciones | ✅ Hecha · **lista del spec 15.2 completa en tu celular** | [phase-08-android-base.md](./phase-08-android-base.md) |
 | 9 — Archivos y fotos | ✅ Hecha · **cámara** y subida sin conexión probadas en el celular | [phase-09-files.md](./phase-09-files.md) |
 | 10 — Pulido y entrega | ✅ Hecha · UX revisada en el celular · **APK firmado 1.0.0 instalado** | [phase-10-polish.md](./phase-10-polish.md) |
+| Bloque 9 — Base compartida (schema `todo`) | ✅ Hecho · corte en vivo el 2026-12-03, sin pérdida de datos · falta borrar la copia del corte desde el 2026-12-10 | [block-09-shared-db.md](./block-09-shared-db.md) |
 | Tests E2E (spec 15.1) | ✅ `npm run e2e`, 96 tests | [e2e-tests.md](./e2e-tests.md) |
 
 ## Plan (cerrado el 2026-10-05)
@@ -32,9 +34,59 @@ Bloques chicos, cada uno cerrado con lint, typecheck, tests, build y E2E en verd
 
 - **Bloques 0 a 7 — ✅ hechos:** app web, PWA, sincronización, archivos, pulido y notificaciones de Android.
 - **Bloque 8 — ✅ hecho:** entrega en el celular y versión 1.0.0. Detalle abajo.
-- **Después de la v1:** las mejoras de la sección 16 del spec, cuando quieras (por ejemplo: importar respaldo, papelera, tareas recurrentes o widget).
+- **Bloque 9 — ✅ hecho:** base compartida con otras apps. El ToDo pasó al schema `todo` (X134–X142). Detalle abajo.
+- **Después:** las mejoras de la sección 16 del spec, cuando quieras (por ejemplo: importar respaldo, papelera, tareas recurrentes o widget).
 
-## Última tanda: Bloque 8 — Entrega en el celular y versión 1.0.0 (2026-10-05)
+## Última tanda: Bloque 9 — Base compartida (2026-12-03)
+
+Plan de la sesión en 3 fases (X141):
+- **9A:** código y migraciones, sin tocar la base. ✅
+- **9B:** el corte en vivo, con vos y el celular por cable. ✅
+- **9C:** cierre y commit. ✅
+
+**Elecciones:**
+- **opción B:** nada en `public`, el ToDo en `todo`;
+- Claude lee con un **rol propio limitado a `todo`**;
+- **nada del gestor se crea desde acá**, se deja un kit;
+- Claude publica la web, despliega la función e instala el APK.
+
+Detalle en [block-09-shared-db.md](./block-09-shared-db.md).
+
+- **Migraciones nuevas** (corridas en Supabase el 2026-12-03):
+  - mover todo a `todo` / `todo_private`;
+  - rol `todo_claude_reader`;
+  - tarea diaria `todo-cleanup-daily`.
+  - Las dos primeras se verifican solas. La reversa está probada.
+- **Nombres con prefijo `todo`:**
+  - Edge Function `todo-cleanup`;
+  - tarea de cron `todo-cleanup-daily`;
+  - el trigger de `auth.users` iba a ser `todo_on_auth_user_created`, pero Supabase no permitió renombrarlo: sigue como `on_auth_user_created` y queda registrado como del ToDo (X142).
+  - Otra app no los puede pisar por accidente.
+- **App 1.0.1:**
+  - el cliente usa el schema `todo`;
+  - las Sync Streams pasan a `"todo"."<tabla>"`;
+  - el conector ya no pierde cambios si una tabla "no existe" por un rato (X139).
+- **`npm run db:read`:** lectura de la base para Claude, solo de `todo`.
+- **Guía de la base compartida** (`docs/Plan-DB-compartida.md`), con el registro de dueños y el **kit para el gestor** (`docs/shared-db/kit-nueva-app/`).
+
+**Verificación (9A):**
+- `npm run lint` y `npm run typecheck`: sin errores.
+- `npm test`: **297 tests** (42 archivos).
+- `npm run build`: OK.
+- `npm run e2e`: **96 de 96**.
+- `npm run android:build`: APK 1.0.1 (código 10001).
+- Detalle en [block-09-shared-db.md](./block-09-shared-db.md#verificación-de-9a).
+
+**Corte en vivo (9B), 2026-12-03:**
+- Copia del corte: 13 carpetas, 62 tareas, 4 adjuntos y 1 fila de ajustes. Después de mover todo a `todo`, las 8 tablas coinciden.
+- Web 1.0.1 publicada con la CLI de Netlify y APK 1.0.1 instalado por cable.
+- *Exposed schemas* necesitó `notify pgrst, 'reload config'` para aplicarse (ya está en `SETUP.md`).
+- `todo-cleanup` y `todo-cleanup-daily` funcionando. La función vieja está borrada.
+- `npm run db:read` lee `todo`. La base le niega `auth`, `storage`, `vault`, `todo_private`, `cron` y cualquier escritura.
+- Sincronización celular ↔ PC y adjuntos probados por vos.
+- Detalle en [block-09-shared-db.md](./block-09-shared-db.md#cómo-salió-el-corte-2026-12-03).
+
+## Tanda anterior: Bloque 8 — Entrega en el celular y versión 1.0.0 (2026-10-05)
 
 Plan de la sesión en 7 fases (X126):
 - 8A: cámara y versión 1.0.0.
@@ -204,7 +256,11 @@ Pedidos del usuario después de probar el login en el navegador (detalle en [pha
 
 ## Próximo paso recomendado
 
-**Usar la app.** Además, cuando puedas:
+1. **Desde el 2026-12-10**, con todo estable: correr `docs/shared-db/bloque-9/99-drop-snapshot.sql` en el SQL Editor para borrar la copia del corte.
+2. **Gestor de gastos:** se arma en su propio repo, siguiendo `docs/shared-db/kit-nueva-app/README.md` (copiar esa carpeta y `docs/Plan-DB-compartida.md`).
+3. **Después:** las mejoras de la sección 16 del spec, cuando quieras.
+
+Después, **usar la app**. Además, cuando puedas:
 
 1. **Respaldo:** exportá un respaldo JSON cada tanto (Ajustes → Datos) y guardalo en Drive. El plan gratuito de Supabase no hace copias.
 2. **Keystore:** guardá una copia de `todo-list.jks` fuera de la PC. Sin él no se puede actualizar la app del celular.

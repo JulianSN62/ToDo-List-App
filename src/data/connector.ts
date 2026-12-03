@@ -7,13 +7,9 @@ import {
 } from '@powersync/web';
 import { requireEnv } from '@/config/env';
 import { logger } from '@/lib/logger';
+import { isFatalSyncError } from '@/lib/syncErrors';
 import { BOOLEAN_COLUMNS, SYNCED_TABLES, type SyncedTable } from './schema';
 import { getSupabase } from './supabaseClient';
-
-// Errores de Postgres/PostgREST que no se arreglan reintentando (datos inválidos,
-// violación de restricciones, permisos de RLS o columnas inexistentes).
-// Se descarta ese cambio para no bloquear la cola de subida para siempre.
-const FATAL_CODES = [/^22...$/, /^23...$/, /^42501$/, /^42P01$/, /^42703$/, /^PGRST204$/];
 
 function isSyncedTable(table: string): table is SyncedTable {
   return (SYNCED_TABLES as readonly string[]).includes(table);
@@ -92,7 +88,8 @@ export class SupabaseConnector implements PowerSyncBackendConnector {
       await transaction.complete();
     } catch (error) {
       const code = errorCode(error);
-      if (code && FATAL_CODES.some((pattern) => pattern.test(code))) {
+      // Errores que no se arreglan reintentando: se descarta ese cambio (ver syncErrors).
+      if (isFatalSyncError(code)) {
         // Nunca se loguean los datos del cambio, solo su ubicación técnica.
         logger.warn('Cambio rechazado por el servidor y descartado', {
           table: lastOp?.table,

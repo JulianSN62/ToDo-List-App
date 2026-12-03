@@ -33,6 +33,8 @@ Guía paso a paso para crear la base de datos, conectar la sincronización, corr
 
 La migración crea: tablas, triggers, políticas RLS (cada usuario ve solo lo suyo), el bucket privado `attachments`, el rol de replicación `powersync_role` (sin contraseña) y la publicación `powersync`.
 
+**Base compartida (Bloque 9):** las tablas se crean en `public`, pero terminan en el schema propio **`todo`** con la migración `20261203120000_todo_schema.sql` ([paso 12.2](#122-correr-las-migraciones), punto 4). La base del proyecto se comparte con otras apps personales y cada una vive en su propio schema; las reglas están en `docs/Plan-DB-compartida.md`.
+
 ## 3. Supabase: contraseña del rol de PowerSync
 
 1. Generá una contraseña larga y aleatoria con tu gestor de contraseñas (30+ caracteres, sin comillas simples).
@@ -88,7 +90,7 @@ En *Project Settings → API Keys* (o el botón **Connect** del proyecto):
 
 **Nunca** uses la *secret key* (`sb_secret_...`) ni la `service_role` en el `.env`.
 
-Verificá también que la **Data API** esté habilitada y exponga el esquema `public` (*Project Settings → Data API*): la app sube los cambios por ahí.
+Verificá también que la **Data API** esté habilitada y que en **Exposed schemas** figure **`todo`** (*Project Settings → Data API*; en algunos paneles, *Integrations → Data API → Settings*): la app sube los cambios por ahí. Se agrega después de correr la migración `20261203120000_todo_schema.sql`; `public` puede quedar en la lista (está vacío). Después de **Save**, los botones *Save* y *Cancel* tienen que quedar grises. Si la API sigue respondiendo `PGRST106` ("Only the following schemas are exposed: public, graphql_public") pasados un par de minutos, correr en el SQL Editor `notify pgrst, 'reload config'; notify pgrst, 'reload schema';` (no cambia nada, solo hace que la API relea su configuración). En el corte del Bloque 9 hizo falta.
 
 ## 6. PowerSync: crear la instancia y conectarla
 
@@ -123,10 +125,10 @@ En el SQL Editor:
 -- Todas las tablas tienen que tener rls_enabled = true
 select relname as tabla, relrowsecurity as rls_enabled
 from pg_class
-where relnamespace = 'public'::regnamespace and relkind = 'r';
+where relnamespace = 'todo'::regnamespace and relkind = 'r';
 
 -- Políticas creadas (una por tabla)
-select tablename, policyname from pg_policies where schemaname = 'public';
+select tablename, policyname from pg_policies where schemaname = 'todo';
 ```
 
 ## 8. PWA (versión de escritorio)
@@ -243,9 +245,9 @@ Arrastrá **solo `dist`**, nunca la carpeta del proyecto: subirías el código, 
 
 ### Opción B — CLI de Netlify (sin descargar nada: `npx` la trae)
 
-1. `npx netlify-cli login` (abre el navegador).
-2. La primera vez: `npx netlify-cli sites:create` (o `npx netlify-cli link` si el sitio ya existe). Queda vinculado en `.netlify/` (ya está en el `.gitignore`).
-3. Publicar: `npx netlify-cli deploy --build --prod`.
+1. `npx netlify-cli login` (abre el navegador). Si la corre Claude Code, usa `npx netlify-cli login --request "<motivo>"`: te pasa un enlace para autorizar y después confirma con `--check <ticket>`.
+2. La primera vez: `npx netlify-cli sites:create` (o `npx netlify-cli link --id <id del sitio>` si el sitio ya existe). Queda vinculado en `.netlify/` (ya está en el `.gitignore`).
+3. Publicar: `npx netlify-cli deploy --build --prod`, o, si ya corriste `npm run build`, `npx netlify-cli deploy --prod --no-build --dir dist` (así se publicó la 1.0.1).
 
 ### Opción C — Repositorio conectado (cuando el proyecto use git)
 
@@ -271,7 +273,7 @@ Genera los de la PWA (`public/`) y los de Android (`android/app/src/main/res/`).
 
 ## 12. Limpieza programada (Supabase)
 
-Una vez por día el servidor borra lo vencido (spec 8.4): tareas completadas que superaron la retención, lo eliminado hace más de 30 días (con sus archivos en Storage) y recordatorios viejos. Lo hace una **Edge Function** (`supabase/functions/cleanup`) llamada por una tarea programada de Postgres (**pg_cron**). La app también limpia las completadas vencidas al abrirse, así que esto es la red de seguridad del servidor.
+Una vez por día el servidor borra lo vencido (spec 8.4): tareas completadas que superaron la retención, lo eliminado hace más de 30 días (con sus archivos en Storage) y recordatorios viejos. Lo hace una **Edge Function** (`supabase/functions/todo-cleanup`) llamada por una tarea programada de Postgres (**pg_cron**), `todo-cleanup-daily`. Las dos llevan el prefijo `todo` porque el proyecto es compartido: un deploy o un `cron.schedule` con el mismo nombre reemplazaría al existente. La app también limpia las completadas vencidas al abrirse, así que esto es la red de seguridad del servidor.
 
 Nada de esto guarda secretos en el proyecto: la URL y la clave se cargan en **Supabase Vault**.
 
@@ -286,12 +288,15 @@ Nada de esto guarda secretos en el proyecto: la URL y la clave se cargan en **Su
 En **SQL Editor → New query**, de a una y en este orden (pegar todo el archivo → **Run**):
 
 1. `supabase/migrations/20261002120000_cleanup_functions.sql` — funciones de limpieza (solo las puede ejecutar la secret key).
-2. `supabase/migrations/20261002120100_cleanup_schedule.sql` — activa `pg_cron` y `pg_net` y programa la tarea `cleanup-daily` (06:30 UTC = 03:30 en Argentina).
-3. `supabase/migrations/20261003120000_attachment_files.sql` — archivos adjuntos (Bloque 5): restricciones de las filas de archivos y una **papelera de Storage**. Cuando un adjunto se borra de verdad (por ejemplo, al limpiarse una tarea completada), su ruta queda anotada y la limpieza diaria borra el archivo. Actualiza las dos funciones del punto 1; la Edge Function no cambia.
+2. `supabase/migrations/20261002120100_cleanup_schedule.sql` — activa `pg_cron` y `pg_net` y programa la tarea `cleanup-daily` (06:30 UTC = 03:30 en Argentina). En un servidor nuevo se puede saltear: la 6 programa la tarea definitiva.
+3. `supabase/migrations/20261003120000_attachment_files.sql` — archivos adjuntos (Bloque 5): restricciones de las filas de archivos y una **papelera de Storage**. Cuando un adjunto se borra de verdad (por ejemplo, al limpiarse una tarea completada), su ruta queda anotada y la limpieza diaria borra el archivo. Actualiza las dos funciones del punto 1.
+4. `supabase/migrations/20261203120000_todo_schema.sql` — **base compartida** (Bloque 9): mueve las tablas y funciones del ToDo al schema `todo`, renombra `private` a `todo_private` y se verifica sola. Después: agregar `todo` en **Exposed schemas** ([paso 5](#5-supabase-datos-para-el-env)) y desplegar `powersync/sync-config.yaml` ([paso 6](#6-powersync-crear-la-instancia-y-conectarla)).
+5. `supabase/migrations/20261203120100_todo_claude_reader.sql` — rol de solo lectura para Claude Code ([paso 17](#17-lectura-de-la-base-para-claude-code)). Opcional.
+6. `supabase/migrations/20261203120200_todo_cleanup_job.sql` — la tarea diaria pasa a llamarse `todo-cleanup-daily` y llama a la función `todo-cleanup`. Correrla **después** de desplegar la función ([12.3](#123-desplegar-la-edge-function)).
 
-**La 3 necesita la 1:** usa el esquema `private` y las funciones de limpieza que crea la 1. Si corrés la 3 sin la 1, se cancela sin cambiar nada y avisa qué falta. Corré la 3 **antes de adjuntar archivos con tu cuenta**: sin ella el servidor no tiene las restricciones nuevas y los archivos de tareas borradas quedarían en Storage.
+**Cada una necesita las anteriores:** la 3 usa el esquema y las funciones que crea la 1, y la 4 necesita la 1 y la 3. Si falta alguna, se cancela sin cambiar nada y avisa qué falta. Corré la 3 **antes de adjuntar archivos con tu cuenta**: sin ella el servidor no tiene las restricciones nuevas y los archivos de tareas borradas quedarían en Storage.
 
-La 2 programa la tarea diaria. Se puede correr ahora o junto con el resto de este paso: mientras no estén la Edge Function y los secretos de Vault, corre pero no hace nada.
+La tarea diaria, mientras no estén la Edge Function y los secretos de Vault, corre pero no hace nada.
 
 ### 12.3 Desplegar la Edge Function
 
@@ -299,7 +304,7 @@ Desde la carpeta del proyecto (no necesita Docker):
 
 ```bash
 npx supabase login
-npx supabase functions deploy cleanup --project-ref <ref> --no-verify-jwt --use-api
+npx supabase functions deploy todo-cleanup --project-ref <ref> --no-verify-jwt --use-api
 ```
 
 `<ref>` es el identificador del proyecto (el subdominio de la URL: `https://<ref>.supabase.co`). `--no-verify-jwt` es necesario porque la secret key no es un JWT; la función valida la clave por su cuenta.
@@ -324,7 +329,7 @@ En el SQL Editor:
 ```sql
 -- Llama a la función ahora, igual que la tarea diaria (devuelve un id de pedido)
 select net.http_post(
-  url := (select decrypted_secret from vault.decrypted_secrets where name = 'project_url') || '/functions/v1/cleanup',
+  url := (select decrypted_secret from vault.decrypted_secrets where name = 'project_url') || '/functions/v1/todo-cleanup',
   headers := jsonb_build_object('Content-Type', 'application/json',
     'apikey', (select decrypted_secret from vault.decrypted_secrets where name = 'cleanup_secret_key')),
   body := '{}'::jsonb, timeout_milliseconds := 60000);
@@ -333,7 +338,7 @@ select net.http_post(
 select status_code, content from net._http_response order by created desc limit 1;
 ```
 
-También se ve en **Edge Functions → cleanup → Logs** (solo cantidades, nunca datos de tareas).
+También se ve en **Edge Functions → todo-cleanup → Logs** (solo cantidades, nunca datos de tareas).
 
 Historial de las ejecuciones diarias: `select * from cron.job_run_details order by start_time desc limit 10;`
 
@@ -365,6 +370,9 @@ Para armar todo de nuevo si se pierde el proyecto de Supabase o de PowerSync, o 
    2. `supabase/migrations/20261002120000_cleanup_functions.sql`: funciones de limpieza.
    3. `supabase/migrations/20261002120100_cleanup_schedule.sql`: tarea diaria con `pg_cron`.
    4. `supabase/migrations/20261003120000_attachment_files.sql`: restricciones de adjuntos y papelera de Storage (necesita la 2).
+   5. `supabase/migrations/20261203120000_todo_schema.sql`: pasa todo al schema `todo` (necesita la 2 y la 4). Después, agregar `todo` en **Exposed schemas** ([paso 5](#5-supabase-datos-para-el-env)).
+   6. `supabase/migrations/20261203120100_todo_claude_reader.sql`: rol de lectura para Claude (opcional, [paso 17](#17-lectura-de-la-base-para-claude-code)).
+   7. `supabase/migrations/20261203120200_todo_cleanup_job.sql`: después de desplegar la Edge Function `todo-cleanup` (punto 5 de esta lista).
 3. **Rol de PowerSync y login:** [paso 3](#3-supabase-contraseña-del-rol-de-powersync) y [paso 4](#4-supabase-autenticación-login-con-código-por-email) completos (usuario, registros cerrados, código de 8 números, SMTP con Resend y plantilla).
 4. **PowerSync:** instancia nueva conectada al proyecto nuevo, con Supabase Auth y las Sync Streams de `powersync/sync-config.yaml` ([paso 6](#6-powersync-crear-la-instancia-y-conectarla)).
 5. **Limpieza programada:** secret key `cleanup`, Edge Function y secretos de Vault ([pasos 12.1, 12.3 y 12.4](#12-limpieza-programada-supabase)).
@@ -406,3 +414,24 @@ Según la documentación vigente (octubre de 2026):
 ### Si algo no llega
 - **Avisos en el celular:** Ajustes → Notificaciones muestra qué falta (permiso, alarmas exactas, batería) con un botón para cada ajuste de Android.
 - **Sincronización:** el indicador de arriba dice "Sin conexión", "Error · reintentando" o cuántos cambios faltan subir. "Sincronizar ahora" está en Ajustes.
+
+## 17. Lectura de la base para Claude Code
+
+Claude Code puede **leer** el schema `todo` (y nada más) con el rol `todo_claude_reader`, para revisar datos o diagnosticar sin pedirte que corras consultas. Lo hace cumplir la base:
+- solo tiene permiso de lectura sobre las tablas de `todo`;
+- no puede escribir ni leer `todo_private`, `auth`, `storage`, `vault`, `public` ni el schema de otra app;
+- cada transacción es de solo lectura y se corta a los 15 segundos.
+
+**Configuración (una vez):**
+1. Correr `supabase/migrations/20261203120100_todo_claude_reader.sql` en el SQL Editor. Al final muestra en qué schemas puede leer el rol: solo `todo`.
+2. Contraseña. Para que no pase por el chat ni por el SQL Editor, se genera en la PC:
+   - Claude genera una contraseña aleatoria, la guarda en el `.env` (`TODO_DB_READONLY_URL`) y te pasa solo su **hash SCRAM**.
+   - Vos corrés `alter role todo_claude_reader with password 'SCRAM-SHA-256$4096:...';` en el SQL Editor y después borrás esa consulta del editor.
+3. La conexión usa el **session pooler** de Supabase, porque la conexión directa es solo IPv6:
+   `postgresql://todo_claude_reader.<ref>:<contraseña>@<host del pooler>:5432/postgres`.
+   - El host está en **Connect → pestaña Direct (Connection string) → Session pooler**: es lo que va entre `@` y `:5432`. No es secreto.
+   - Si `npm run db:read` responde `unsupported or invalid secret format`, el rol todavía no tiene contraseña: falta correr el `alter role` del punto 2.
+
+**Uso:** `npm run db:read -- "select count(*) from todo.tasks"` (o `-- -f consulta.sql`). Devuelve las filas en JSON.
+
+**Cambiar o revocar el acceso:** otra contraseña con el paso 2, o `alter role todo_claude_reader nologin;` para cortarlo.

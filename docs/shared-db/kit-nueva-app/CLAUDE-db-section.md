@@ -1,0 +1,27 @@
+## Base de datos (Supabase, compartida)
+
+- La base es **compartida** con otras apps personales (por ejemplo, el ToDo en el schema `todo`). Reglas completas: `docs/Plan-DB-compartida.md`.
+- **Esta app usa SOLO el schema `<app>`** (y `<app>_private` si hiciera falta algo interno no expuesto).
+  - Todas las tablas y funciones se nombran con el schema: `<app>.<nombre>`.
+  - Nada en `public`.
+- **Otros schemas (`todo`, `todo_private` y los de cualquier otra app) no se leen, no se modifican y no se referencian.** Tampoco con foreign keys.
+- `auth` es compartido: solo se referencia `auth.users(id)`. Nunca se modifica.
+  - Si hace falta un trigger sobre `auth.users`, lleva el prefijo `<app>_`.
+  - `on_auth_user_created` y `todo_on_auth_user_created` son del ToDo: nunca se reemplazan ni se borran.
+- **Toda tabla nueva** sale de `docs/shared-db/kit-nueva-app/table-template.sql`:
+  - `owner_id` con FK a `auth.users`;
+  - RLS con la política del dueño;
+  - permisos explícitos para `authenticated` y nada para `anon`;
+  - trigger de `updated_at`.
+- **Toda función nueva:** `set search_path = ''`, nombres con schema y `revoke execute ... from public, anon, authenticated` (más un `grant` explícito si alguien la tiene que llamar).
+- **Nombres globales del proyecto** (Edge Functions, tareas de pg_cron, buckets, secretos de Vault, claves de API, roles) llevan el prefijo `<app>`. Se anotan en el registro de dueños de `docs/Plan-DB-compartida.md`.
+- **Migraciones:**
+  - solo en `supabase/migrations/` de este repo y solo sobre `<app>`;
+  - se aplican a mano en el SQL Editor;
+  - nunca `supabase db push` ni `db pull`;
+  - nunca se edita una migración ya aplicada.
+- El cliente de Supabase usa `db: { schema: '<app>' }`.
+- **Acceso de Claude a la base: solo lectura y solo `<app>`.**
+  - Se usa `npm run db:read -- "select ..."`, con el rol `<app>_claude_reader`; la base le niega todo lo demás.
+  - Para cambiar algo, escribir la migración y que el usuario la corra.
+- Ante la duda sobre a qué app pertenece algo, **preguntar antes de actuar**.

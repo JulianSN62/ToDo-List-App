@@ -1,12 +1,13 @@
 // @vitest-environment node
-// Archivos adjuntos (migración 20261003120000): restricciones de las filas y papelera
-// de Storage, sobre un Postgres real en WASM (PGlite).
+// Archivos adjuntos (migración 20261003120000, con las tablas ya movidas al schema todo
+// por 20261203120000): restricciones de las filas y papelera de Storage, sobre un
+// Postgres real en WASM (PGlite).
 
 import type { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { buildStoragePath, MAX_FILE_BYTES } from '@/lib/files';
 import { LIMITS } from '@/lib/validation';
-import { createDatabase, migration } from './pglite.ts';
+import { APP_MIGRATIONS, createDatabase, migration } from './pglite.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const ago = (days: number) => new Date(Date.now() - days * DAY_MS).toISOString();
@@ -20,7 +21,7 @@ let db: PGlite;
 async function createTask(opts: { owner?: string; doneAt?: string; deletedAt?: string } = {}) {
   const id = crypto.randomUUID();
   await db.query(
-    `insert into public.tasks (id, owner_id, folder_id, title, position, is_done, done_at, deleted_at)
+    `insert into todo.tasks (id, owner_id, folder_id, title, position, is_done, done_at, deleted_at)
      values ($1, $2, $3, 'tarea', 'a0', $4, $5, $6)`,
     [
       id,
@@ -50,7 +51,7 @@ async function insertFile(row: FileRow): Promise<{ id: string; path: string }> {
   const owner = row.owner ?? U1;
   const path = row.path ?? buildStoragePath(owner, row.taskId, id, row.fileName ?? 'foto.jpg');
   await db.query(
-    `insert into public.attachments
+    `insert into todo.attachments
        (id, owner_id, task_id, kind, storage_path, file_name, mime_type, size_bytes, position, deleted_at)
      values ($1, $2, $3, 'file', $4, $5, $6, $7, 'a0', $8)`,
     [
@@ -79,14 +80,14 @@ async function rejects(row: FileRow): Promise<boolean> {
 
 async function trash(): Promise<string[]> {
   const { rows } = await db.query<{ path: string }>(
-    'select path from private.storage_trash order by path',
+    'select path from todo_private.storage_trash order by path',
   );
   return rows.map((row) => row.path);
 }
 
 async function storagePaths(): Promise<string[]> {
   const { rows } = await db.query<{ paths: string[] }>(
-    'select public.cleanup_storage_paths() as paths',
+    'select todo.cleanup_storage_paths() as paths',
   );
   return rows[0]?.paths ?? [];
 }
@@ -104,16 +105,13 @@ async function asUser<T>(userId: string, run: () => Promise<T>): Promise<T> {
 }
 
 beforeAll(async () => {
-  db = await createDatabase([
-    '20261001000000_initial_schema.sql',
-    '20261002120000_cleanup_functions.sql',
-    '20261003120000_attachment_files.sql',
-  ]);
+  // Todas las migraciones: se prueba el estado final (tablas en el schema todo).
+  db = await createDatabase(APP_MIGRATIONS);
   // En Supabase, authenticated ya puede usar el esquema auth (auth.uid() en las políticas).
   await db.exec('grant usage on schema auth to authenticated');
   await db.query('insert into auth.users (id) values ($1), ($2)', [U1, U2]);
   await db.query(
-    `insert into public.folders (id, owner_id, name, position) values ($1, $2, 'A', 'a0'), ($3, $4, 'B', 'a0')`,
+    `insert into todo.folders (id, owner_id, name, position) values ($1, $2, 'A', 'a0'), ($3, $4, 'B', 'a0')`,
     [FOLDER, U1, FOLDER.replace(/1$/, '2'), U2],
   );
 }, 60_000);
@@ -123,7 +121,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await db.exec('delete from public.attachments; delete from private.storage_trash;');
+  await db.exec('delete from todo.attachments; delete from todo_private.storage_trash;');
 });
 
 describe('restricciones de los archivos adjuntos', () => {
@@ -169,12 +167,12 @@ describe('restricciones de los archivos adjuntos', () => {
   it('los links no cambian', async () => {
     const taskId = await createTask();
     await db.query(
-      `insert into public.attachments (owner_id, task_id, kind, url, position)
+      `insert into todo.attachments (owner_id, task_id, kind, url, position)
        values ($1, $2, 'link', 'https://example.com', 'a0')`,
       [U1, taskId],
     );
     const { rows } = await db.query<{ total: number }>(
-      `select count(*)::int as total from public.attachments where kind = 'link'`,
+      `select count(*)::int as total from todo.attachments where kind = 'link'`,
     );
     expect(rows[0]?.total).toBe(1);
   });
@@ -184,9 +182,9 @@ describe('papelera de Storage', () => {
   it('nadie la puede leer desde la API', async () => {
     const { rows } = await db.query<Record<string, boolean>>(`
       select
-        has_table_privilege('authenticated', 'private.storage_trash', 'select') as auth_select,
-        has_table_privilege('anon', 'private.storage_trash', 'select') as anon_select,
-        has_function_privilege('authenticated', 'private.queue_storage_delete()', 'execute') as auth_fn
+        has_table_privilege('authenticated', 'todo_private.storage_trash', 'select') as auth_select,
+        has_table_privilege('anon', 'todo_private.storage_trash', 'select') as anon_select,
+        has_function_privilege('authenticated', 'todo_private.queue_storage_delete()', 'execute') as auth_fn
     `);
     expect(rows[0]).toEqual({ auth_select: false, anon_select: false, auth_fn: false });
   });
@@ -195,11 +193,11 @@ describe('papelera de Storage', () => {
     const taskId = await createTask({ doneAt: ago(8) });
     const file = await insertFile({ taskId });
     await db.query(
-      `insert into public.attachments (owner_id, task_id, kind, url, position)
+      `insert into todo.attachments (owner_id, task_id, kind, url, position)
        values ($1, $2, 'link', 'https://example.com', 'a1')`,
       [U1, taskId],
     );
-    await asUser(U1, () => db.query('delete from public.tasks where id = $1', [taskId]));
+    await asUser(U1, () => db.query('delete from todo.tasks where id = $1', [taskId]));
     expect(await trash()).toEqual([file.path]);
   });
 
@@ -208,8 +206,8 @@ describe('papelera de Storage', () => {
     const soft = await insertFile({ taskId });
     const hard = await insertFile({ taskId });
     await asUser(U1, async () => {
-      await db.query('update public.attachments set deleted_at = now() where id = $1', [soft.id]);
-      await db.query('delete from public.attachments where id = $1', [hard.id]);
+      await db.query('update todo.attachments set deleted_at = now() where id = $1', [soft.id]);
+      await db.query('delete from todo.attachments where id = $1', [hard.id]);
     });
     expect(await trash()).toEqual([hard.path]);
   });
@@ -218,14 +216,14 @@ describe('papelera de Storage', () => {
     const taskId = await createTask();
     const old = await insertFile({ taskId });
     const fresh = await insertFile({ taskId });
-    await db.query('delete from public.attachments where id in ($1, $2)', [old.id, fresh.id]);
+    await db.query('delete from todo.attachments where id in ($1, $2)', [old.id, fresh.id]);
     await db.query(
-      `update private.storage_trash set queued_at = now() - interval '10 minutes' where path = $1`,
+      `update todo_private.storage_trash set queued_at = now() - interval '10 minutes' where path = $1`,
       [old.path],
     );
 
     expect(await storagePaths()).toEqual([old.path]);
-    await db.query('select public.cleanup_purge()');
+    await db.query('select todo.cleanup_purge()');
     // La reciente queda para la próxima ejecución.
     expect(await trash()).toEqual([fresh.path]);
   });
@@ -234,11 +232,11 @@ describe('papelera de Storage', () => {
     const taskId = await createTask();
     const file = await insertFile({ taskId });
     await db.query(
-      `insert into private.storage_trash (path, queued_at) values ($1, now() - interval '1 day')`,
+      `insert into todo_private.storage_trash (path, queued_at) values ($1, now() - interval '1 day')`,
       [file.path],
     );
     expect(await storagePaths()).toEqual([]);
-    await db.query('select public.cleanup_purge()');
+    await db.query('select todo.cleanup_purge()');
     expect(await trash()).toEqual([]);
   });
 
@@ -251,13 +249,13 @@ describe('papelera de Storage', () => {
 
     expect(await storagePaths()).toEqual([a.path, b.path, c.path].sort());
     const { rows } = await db.query<{ counts: Record<string, number> }>(
-      'select public.cleanup_purge() as counts',
+      'select todo.cleanup_purge() as counts',
     );
     expect(rows[0]?.counts).toMatchObject({ tasks: 2, attachments: 1 });
     expect(await trash()).toEqual([]);
     // La configuración solo vale durante la limpieza: después se vuelve a anotar.
     const d = await insertFile({ taskId: await createTask() });
-    await db.query('delete from public.attachments where id = $1', [d.id]);
+    await db.query('delete from todo.attachments where id = $1', [d.id]);
     expect(await trash()).toEqual([d.path]);
   });
 });

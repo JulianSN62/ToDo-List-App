@@ -6,7 +6,7 @@ import {
   toCounts,
   toStoragePaths,
   type CleanupDeps,
-} from '../functions/cleanup/cleanup.ts';
+} from '../functions/todo-cleanup/cleanup.ts';
 
 const NOW = new Date('2026-10-02T06:30:00Z');
 

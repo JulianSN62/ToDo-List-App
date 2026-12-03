@@ -25,7 +25,7 @@
     "vitest.config.ts",
     "capacitor.config.ts",
     "tooling/**/*.ts",
-    "supabase/functions/cleanup/cleanup.ts",
+    "supabase/functions/todo-cleanup/cleanup.ts",
     "supabase/tests/**/*.ts"
   ],
   // Usa código de src (alias @/): se revisa con tsconfig.e2e.json.

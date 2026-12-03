@@ -1,11 +1,11 @@
 // @vitest-environment node
 // Prueba las funciones SQL de la limpieza programada sobre un Postgres real en WASM
-// (PGlite): se aplica la migración inicial y la de limpieza, con stubs mínimos de lo
-// que Supabase trae de fábrica (auth, storage y roles).
+// (PGlite): se aplican todas las migraciones (estado final, con las tablas en el schema
+// todo), con stubs mínimos de lo que Supabase trae de fábrica (auth, storage y roles).
 
 import type { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createDatabase } from './pglite.ts';
+import { APP_MIGRATIONS, createDatabase } from './pglite.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const ago = (days: number) => new Date(Date.now() - days * DAY_MS).toISOString();
@@ -34,7 +34,7 @@ async function folder(
   deletedAt: string | null,
 ) {
   await db.query(
-    `insert into public.folders (id, owner_id, parent_id, name, position, deleted_at)
+    `insert into todo.folders (id, owner_id, parent_id, name, position, deleted_at)
      values ($1, $2, $3, $4, 'a0', $5)`,
     [id(name), id(owner), parent ? id(parent) : null, name, deletedAt],
   );
@@ -47,7 +47,7 @@ async function task(
   opts: { doneAt?: string; deletedAt?: string } = {},
 ) {
   await db.query(
-    `insert into public.tasks (id, owner_id, folder_id, title, position, is_done, done_at, deleted_at)
+    `insert into todo.tasks (id, owner_id, folder_id, title, position, is_done, done_at, deleted_at)
      values ($1, $2, $3, $4, 'a0', $5, $6, $7)`,
     [
       id(name),
@@ -61,22 +61,27 @@ async function task(
   );
 }
 
+// Ruta en Storage con el formato que exige la base: {owner_id}/{task_id}/{id}-{nombre}.
+const pathOf = (name: string, taskName: string, fileName: string) =>
+  `${id('u1')}/${id(taskName)}/${id(name)}-${fileName}`;
+
 async function fileAttachment(
   name: string,
   taskName: string,
-  path: string,
+  fileName: string,
   deletedAt: string | null = null,
 ) {
   await db.query(
-    `insert into public.attachments (id, owner_id, task_id, kind, storage_path, position, deleted_at)
-     values ($1, $2, $3, 'file', $4, 'a0', $5)`,
-    [id(name), id('u1'), id(taskName), path, deletedAt],
+    `insert into todo.attachments
+       (id, owner_id, task_id, kind, storage_path, file_name, size_bytes, position, deleted_at)
+     values ($1, $2, $3, 'file', $4, $5, 100, 'a0', $6)`,
+    [id(name), id('u1'), id(taskName), pathOf(name, taskName, fileName), fileName, deletedAt],
   );
 }
 
 async function linkAttachment(name: string, taskName: string, deletedAt: string | null = null) {
   await db.query(
-    `insert into public.attachments (id, owner_id, task_id, kind, url, position, deleted_at)
+    `insert into todo.attachments (id, owner_id, task_id, kind, url, position, deleted_at)
      values ($1, $2, $3, 'link', 'https://example.com', 'a0', $4)`,
     [id(name), id('u1'), id(taskName), deletedAt],
   );
@@ -89,12 +94,12 @@ async function reminder(
   times: Record<string, string>,
 ) {
   await db.query(
-    `insert into public.reminders (id, owner_id, task_id, created_at) values ($1, $2, $3, $4)`,
+    `insert into todo.reminders (id, owner_id, task_id, created_at) values ($1, $2, $3, $4)`,
     [id(name), id('u1'), id(taskName), createdAt],
   );
   for (const [timeName, fireAt] of Object.entries(times)) {
     await db.query(
-      `insert into public.reminder_times (id, owner_id, reminder_id, task_id, fire_at)
+      `insert into todo.reminder_times (id, owner_id, reminder_id, task_id, fire_at)
        values ($1, $2, $3, $4, $5)`,
       [id(timeName), id('u1'), id(name), id(taskName), fireAt],
     );
@@ -102,15 +107,12 @@ async function reminder(
 }
 
 beforeAll(async () => {
-  db = await createDatabase([
-    '20261001000000_initial_schema.sql',
-    '20261002120000_cleanup_functions.sql',
-  ]);
+  db = await createDatabase(APP_MIGRATIONS);
 
   // Dos usuarios: u1 conserva las completadas 7 días y u2, 30 días.
   await db.query('insert into auth.users (id) values ($1), ($2)', [id('u1'), id('u2')]);
   await db.query(
-    'update public.user_settings set completed_retention_days = 30 where owner_id = $1',
+    'update todo.user_settings set completed_retention_days = 30 where owner_id = $1',
     [id('u2')],
   );
 
@@ -136,20 +138,20 @@ beforeAll(async () => {
   await task('u2Done8', 'u2', 'gA', { doneAt: ago(8) });
 
   // Adjuntos.
-  await fileAttachment('aDoneOldFile', 'tDoneOld', 'u1/tDoneOld/a1-foto.jpg');
+  await fileAttachment('aDoneOldFile', 'tDoneOld', 'foto.jpg');
   await linkAttachment('aDoneOldLink', 'tDoneOld');
-  await fileAttachment('aGoneFile', 'tGone2', 'u1/tGone2/a-file.pdf');
-  await fileAttachment('aLiveKeep', 'tLive', 'u1/tLive/keep.pdf');
-  await fileAttachment('aLiveOld', 'tLive', 'u1/tLive/old.pdf', ago(31));
+  await fileAttachment('aGoneFile', 'tGone2', 'file.pdf');
+  await fileAttachment('aLiveKeep', 'tLive', 'keep.pdf');
+  await fileAttachment('aLiveOld', 'tLive', 'old.pdf', ago(31));
   await linkAttachment('aLiveLinkRecent', 'tLive', ago(29));
 
   // Etiquetas.
   await db.query(
-    `insert into public.tags (id, owner_id, name, deleted_at) values ($1, $3, 'vieja', $4), ($2, $3, 'viva', null)`,
+    `insert into todo.tags (id, owner_id, name, deleted_at) values ($1, $3, 'vieja', $4), ($2, $3, 'viva', null)`,
     [id('tagOld'), id('tagLive'), id('u1'), ago(31)],
   );
   await db.query(
-    `insert into public.task_tags (id, owner_id, task_id, tag_id) values ($1, $3, $4, $5), ($2, $3, $4, $6)`,
+    `insert into todo.task_tags (id, owner_id, task_id, tag_id) values ($1, $3, $4, $5), ($2, $3, $4, $6)`,
     [id('ttOld'), id('ttLive'), id('u1'), id('tLive'), id('tagOld'), id('tagLive')],
   );
 
@@ -168,12 +170,12 @@ describe('limpieza programada (funciones SQL)', () => {
   it('solo service_role puede ejecutar las funciones', async () => {
     const { rows } = await db.query<Record<string, boolean>>(`
       select
-        has_function_privilege('anon', 'public.cleanup_purge(timestamptz)', 'execute') as anon_purge,
-        has_function_privilege('authenticated', 'public.cleanup_purge(timestamptz)', 'execute') as auth_purge,
-        has_function_privilege('authenticated', 'public.cleanup_storage_paths(timestamptz)', 'execute') as auth_paths,
-        has_function_privilege('service_role', 'public.cleanup_purge(timestamptz)', 'execute') as service_purge,
-        has_function_privilege('service_role', 'public.cleanup_storage_paths(timestamptz)', 'execute') as service_paths,
-        has_schema_privilege('authenticated', 'private', 'usage') as auth_private
+        has_function_privilege('anon', 'todo.cleanup_purge(timestamptz)', 'execute') as anon_purge,
+        has_function_privilege('authenticated', 'todo.cleanup_purge(timestamptz)', 'execute') as auth_purge,
+        has_function_privilege('authenticated', 'todo.cleanup_storage_paths(timestamptz)', 'execute') as auth_paths,
+        has_function_privilege('service_role', 'todo.cleanup_purge(timestamptz)', 'execute') as service_purge,
+        has_function_privilege('service_role', 'todo.cleanup_storage_paths(timestamptz)', 'execute') as service_paths,
+        has_schema_privilege('authenticated', 'todo_private', 'usage') as auth_private
     `);
     expect(rows[0]).toEqual({
       anon_purge: false,
@@ -187,18 +189,20 @@ describe('limpieza programada (funciones SQL)', () => {
 
   it('devuelve las rutas de los archivos que se van a purgar', async () => {
     const { rows } = await db.query<{ paths: string[] }>(
-      'select public.cleanup_storage_paths() as paths',
+      'select todo.cleanup_storage_paths() as paths',
     );
-    expect(rows[0]?.paths).toEqual([
-      'u1/tDoneOld/a1-foto.jpg',
-      'u1/tGone2/a-file.pdf',
-      'u1/tLive/old.pdf',
-    ]);
+    expect(rows[0]?.paths).toEqual(
+      [
+        pathOf('aDoneOldFile', 'tDoneOld', 'foto.jpg'),
+        pathOf('aGoneFile', 'tGone2', 'file.pdf'),
+        pathOf('aLiveOld', 'tLive', 'old.pdf'),
+      ].sort(),
+    );
   });
 
   it('borra lo vencido y devuelve las cantidades', async () => {
     const { rows } = await db.query<{ counts: Record<string, number> }>(
-      'select public.cleanup_purge() as counts',
+      'select todo.cleanup_purge() as counts',
     );
     expect(rows[0]?.counts).toEqual({
       tasks: 4,
@@ -211,28 +215,28 @@ describe('limpieza programada (funciones SQL)', () => {
   });
 
   it('no toca lo demás', async () => {
-    expect(await names('select id from public.tasks')).toEqual(
+    expect(await names('select id from todo.tasks')).toEqual(
       ['tDeletedRecent', 'tDoneRecent', 'tLive', 'tLiveInDeleted', 'u2Done8'].sort(),
     );
-    expect(await names('select id from public.folders')).toEqual(
+    expect(await names('select id from todo.folders')).toEqual(
       ['fA', 'fKeptLiveChild', 'fKeptLiveTask', 'fLiveChild', 'fRecent', 'gA'].sort(),
     );
-    expect(await names('select id from public.attachments')).toEqual(
+    expect(await names('select id from todo.attachments')).toEqual(
       ['aLiveKeep', 'aLiveLinkRecent'].sort(),
     );
-    expect(await names('select id from public.tags')).toEqual(['tagLive']);
-    expect(await names('select id from public.task_tags')).toEqual(['ttLive']);
-    expect(await names('select id from public.reminders')).toEqual(
+    expect(await names('select id from todo.tags')).toEqual(['tagLive']);
+    expect(await names('select id from todo.task_tags')).toEqual(['ttLive']);
+    expect(await names('select id from todo.reminders')).toEqual(
       ['rMixed', 'rNew', 'rRecentTime'].sort(),
     );
-    expect(await names('select id from public.reminder_times')).toEqual(
+    expect(await names('select id from todo.reminder_times')).toEqual(
       ['rtMixedFuture', 'rtRecent'].sort(),
     );
   });
 
   it('es idempotente: una segunda ejecución no borra nada', async () => {
     const { rows } = await db.query<{ counts: Record<string, number>; paths: string[] }>(
-      'select public.cleanup_storage_paths() as paths, public.cleanup_purge() as counts',
+      'select todo.cleanup_storage_paths() as paths, todo.cleanup_purge() as counts',
     );
     expect(rows[0]?.paths).toEqual([]);
     expect(Object.values(rows[0]?.counts ?? {}).every((count) => count === 0)).toBe(true);
@@ -242,7 +246,7 @@ describe('limpieza programada (funciones SQL)', () => {
     await task('tDoneSoon', 'u1', 'fA', { doneAt: ago(6) });
     const future = new Date(Date.now() + 5 * DAY_MS).toISOString();
     const { rows } = await db.query<{ counts: Record<string, number> }>(
-      'select public.cleanup_purge($1) as counts',
+      'select todo.cleanup_purge($1) as counts',
       [future],
     );
     expect(rows[0]?.counts.tasks).toBe(0);

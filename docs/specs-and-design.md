@@ -222,7 +222,7 @@ export interface FileService {
 │  └─ SETUP.md                   # cómo levantar, desplegar y compilar el APK
 ├─ supabase/
 │  ├─ migrations/                # SQL versionado
-│  └─ functions/cleanup/         # Edge Function de limpieza programada
+│  └─ functions/todo-cleanup/    # Edge Function de limpieza programada (antes cleanup, X137)
 ├─ android/                      # proyecto nativo generado por Capacitor (+ código Kotlin propio si hace falta)
 ├─ public/                       # íconos PWA, favicon
 ├─ src/
@@ -260,6 +260,8 @@ Las variables, funciones, y todo el código y nombre de archivos va en inglés.
 ---
 
 ## 5. Modelo de datos
+
+> **Actualización (Bloque 9, X134–X141):** la base de Supabase es compartida con otras apps personales. Todas las tablas y funciones del ToDo viven ahora en el schema **`todo`** (y lo interno en `todo_private`), no en `public`. El SQL de esta sección muestra el diseño original con `public.`; la versión vigente está en `supabase/migrations/` y las reglas en `docs/Plan-DB-compartida.md`.
 
 ### 5.1 Principios
 - **IDs UUID v4 generados en el cliente** (`crypto.randomUUID()`) para poder crear registros sin conexión.
