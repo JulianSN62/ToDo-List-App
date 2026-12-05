@@ -52,6 +52,7 @@ Al agregar algo global al proyecto, se anota acá (y en la copia de esta guía d
 | Schema | `todo`, `todo_private` | ToDo | |
 | Schema | `finanzas` (y `finanzas_private` si hace falta) | Gestor de gastos | lo crea su repo |
 | Rol | `todo_claude_reader` | ToDo | lectura de `todo` para Claude |
+| Rol | `finance_claude_reader` | Gestor de gastos (Fintrack) | lectura de `finance` para Claude (migración `20261204140000_finance_schema.sql`) |
 | Rol | `powersync_role` | ToDo | replicación de PowerSync (lee solo `todo`) |
 | Publicación | `powersync` | ToDo | ver sección 10 si otra app usa PowerSync |
 | Trigger en `auth.users` | `on_auth_user_created` | ToDo | crea `todo.user_settings` (llama a `todo.handle_new_user()`). En el corte del Bloque 9 Supabase **no permitió** renombrarlo a `todo_on_auth_user_created` (el dueño de `auth.users` no es `postgres`), así que sigue con el nombre del tutorial. **Ese nombre y `todo_on_auth_user_created` son del ToDo** |
